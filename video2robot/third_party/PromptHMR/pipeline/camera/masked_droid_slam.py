@@ -88,7 +88,7 @@ def run_metric_slam(
             elif monodepth_method == 'metric3d_vit_large':
                 batch_size = 8
             elif monodepth_method == 'metric3d_vit_small':
-                batch_size = 32
+                batch_size = 1
             
             dataloader = DataLoader(ImageFolder(images[keyframes], prep_metric3d_img), 
                                     batch_size=batch_size, shuffle=False, 
@@ -166,7 +166,7 @@ def run_metric_slam(
             elif monodepth_method == 'metric3d_vit_large':
                 batch_size = 8
             elif monodepth_method == 'metric3d_vit_small':
-                batch_size = 32
+                batch_size = 1
             
             dataloader = DataLoader(ImageFolder(kf_imgs, prep_metric3d_img), 
                                     batch_size=batch_size, shuffle=False, 
