@@ -11,7 +11,7 @@ from pipeline.detector import segment
 from pipeline.detector.vitpose_estimator import load_vit_model, estimate_kp2ds_from_bbox_vitpose
 from pipeline.kp_utils import convert_kps
 from pipeline.utils import prepare_inputs, load_video_frames, interpolate_bboxes
-from pipeline.tools import detect_track, detect_segment_track_sam, detect_segment_track_sam3, est_camera, est_calib
+from pipeline.tools import detect_track, detect_segment_track_sam, detect_segment_track_sam_chunked, detect_segment_track_sam3, est_camera, est_calib
 from pipeline.phmr_vid import PromptHMR_Video
 from pipeline.camera import run_metric_slam, calibrate_intrinsics, run_slam
 from pipeline.spec import run_cam_calib
@@ -71,26 +71,35 @@ class Pipeline:
             masks = segment.segment_subjects(self.images)
 
         elif self.cfg.tracker == 'sam2':
-            tracks, masks = detect_segment_track_sam(
-                self.images, 
-                self.seq_folder, 
-                self.data_dict,
-                debug_masks=False,
-                sam2_type='tiny',
-                detector_type='detectron2',
-                num_max_people=self.cfg.num_max_people,
-                det_thresh=self.cfg.det_thresh,
-                score_thresh=self.cfg.det_score_thresh,
-                height_thresh=self.cfg.det_height_thresh,
-                bbox_interp=self.cfg.bbox_interp,
-                nms_oks_thresh=self.cfg.get('nms_oks_thresh', 0.5),
-                keyframe_search=self.cfg.get('keyframe_search', False),
-                keyframe_stride=self.cfg.get('keyframe_stride', 10),
-                keyframe_search_frac=self.cfg.get('keyframe_search_frac', 0.15),
-                reacquire=self.cfg.get('reacquire', False),
-                reacq_stride=self.cfg.get('reacq_stride', 50),
-                reacq_iou=self.cfg.get('reacq_iou', 0.3)
-            )
+            if len(self.images) > 900:
+                # long video: single SAM2 state exceeds GPU+host RAM; chunk with warm-start.
+                tracks, masks = detect_segment_track_sam_chunked(
+                    self.images, self.seq_folder, self.data_dict,
+                    sam2_type='tiny', num_max_people=self.cfg.num_max_people,
+                    det_thresh=self.cfg.det_thresh, score_thresh=self.cfg.det_score_thresh,
+                    height_thresh=self.cfg.det_height_thresh, bbox_interp=self.cfg.bbox_interp,
+                    nms_oks_thresh=self.cfg.get('nms_oks_thresh', 0.5))
+            else:
+                tracks, masks = detect_segment_track_sam(
+                    self.images,
+                    self.seq_folder,
+                    self.data_dict,
+                    debug_masks=False,
+                    sam2_type='tiny',
+                    detector_type='detectron2',
+                    num_max_people=self.cfg.num_max_people,
+                    det_thresh=self.cfg.det_thresh,
+                    score_thresh=self.cfg.det_score_thresh,
+                    height_thresh=self.cfg.det_height_thresh,
+                    bbox_interp=self.cfg.bbox_interp,
+                    nms_oks_thresh=self.cfg.get('nms_oks_thresh', 0.5),
+                    keyframe_search=self.cfg.get('keyframe_search', False),
+                    keyframe_stride=self.cfg.get('keyframe_stride', 10),
+                    keyframe_search_frac=self.cfg.get('keyframe_search_frac', 0.15),
+                    reacquire=self.cfg.get('reacquire', False),
+                    reacq_stride=self.cfg.get('reacq_stride', 50),
+                    reacq_iou=self.cfg.get('reacq_iou', 0.3)
+                )
 
         elif self.cfg.tracker == 'sam3':
             tracks, masks = detect_segment_track_sam3(

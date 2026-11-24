@@ -480,6 +480,113 @@ def detect_segment_track_sam(images, out_path, paths_dict, debug_masks, sam2_typ
     return track_results, masks
 
 
+def detect_segment_track_sam_chunked(images, out_path, paths_dict, sam2_type='tiny',
+                                     kp_thres=0.1, num_max_people=10, height_thresh=0.3,
+                                     score_thresh=0.4, det_thresh=0.5, bbox_interp=False,
+                                     nms_oks_thresh=0.5, chunk=600):
+    """Chunked SAM2 tracking for long videos: a single init_state over thousands of
+    frames exceeds GPU AND host RAM. Process `chunk` frames per state; warm-start each
+    chunk with the previous chunk's last-frame masks so object ids stay consistent.
+    Same return interface as detect_segment_track_sam."""
+    from .detector.sam2_video_predictor import build_sam2_video_predictor
+    from .utils_detectron2 import DefaultPredictor
+    from detectron2.config import get_cfg
+    import logging
+    logging.getLogger().setLevel(logging.WARNING)
+
+    n = len(images)
+    cfg = get_cfg()
+    cfg_path = 'pipeline/detectron2/keypoint_rcnn_X_101_32x8d_FPN_3x.yaml'
+    if not os.path.exists(cfg_path):
+        cfg_path = f"/code/{cfg_path}"
+    cfg.merge_from_file(cfg_path)
+    cfg.MODEL.ROI_HEADS.SCORE_THRESH_TEST = 0.25
+    cfg.MODEL.WEIGHTS = f"{paths_dict['sam2']}/keypoint_rcnn_5ad38f.pkl"
+    detector = DefaultPredictor(cfg)
+
+    reg = {'tiny': ('sam2_hiera_tiny.pt', 'pipeline/sam2/sam2_hiera_t.yaml'),
+           'small': ('sam2_hiera_small.pt', 'pipeline/sam2/sam2_hiera_s.yaml'),
+           'base_plus': ('sam2_hiera_base_plus.pt', 'pipeline/sam2/sam2_hiera_b+.yaml'),
+           'large': ('sam2_hiera_large.pt', 'pipeline/sam2/sam2_hiera_l.yaml')}
+    ck, mcfg = reg[sam2_type]
+    if not os.path.exists(mcfg):
+        mcfg = '/code/' + mcfg
+    predictor = build_sam2_video_predictor('/' + os.path.abspath(mcfg), paths_dict['sam2'] + '/' + ck)
+
+    # early keyframe with most people
+    best = None
+    kf_end = max(11, min(90, n // 10))
+    for i in range(0, kf_end, 10):
+        bb, bk = _detect_people_at(detector, images, i, nms_oks_thresh, det_thresh, score_thresh, height_thresh)
+        if len(bb) and (best is None or len(bb) > len(best[1])):
+            best = (i, bb, bk)
+    if best is None:
+        raise ValueError("No persons detected in early frames.")
+    start_frame, best_boxes, best_keypoints = best
+    print(f"[keyframe-chunked] selected frame {start_frame}: {len(best_boxes)} people")
+
+    track_results = {}
+
+    def _collect(prop_iter, offset):
+        for t, obj_ids, logits in prop_iter:
+            tg = t + offset
+            boxes = batched_mask_to_box(logits > 0.0)
+            for oid, box, m in zip(obj_ids, boxes, logits):
+                tr = track_results.setdefault(oid, {'track_id': oid, 'bbox_format': 'x1y1x2y2', 'by_frame': {}})
+                tr['by_frame'][tg] = (box[0].cpu().numpy(), (m[0] > 0.0).cpu().numpy().astype(np.bool_))
+
+    with torch.inference_mode(), torch.autocast("cuda", dtype=torch.bfloat16):
+        prev_last = {}
+        for c0 in range(0, n, chunk):
+            c1 = min(n, c0 + chunk)
+            state = predictor.init_state(video_frames=images[c0:c1], async_loading_frames=False,
+                                         offload_video_to_cpu=True, offload_state_to_cpu=True)
+            if c0 == 0:
+                for idx in range(len(best_boxes)):
+                    pos_kp = best_keypoints[idx][best_keypoints[idx, :, 2] > kp_thres]
+                    points = np.concatenate([pos_kp[:, :2], best_boxes[idx].reshape(-1, 2)], axis=0)
+                    labels = np.concatenate([np.ones(len(pos_kp)), np.array([2, 3])]).astype(np.int64)
+                    predictor.add_new_points(state, frame_idx=start_frame - c0, obj_id=idx + 1,
+                                             labels=labels, points=points)
+            else:
+                for oid, m in prev_last.items():
+                    predictor.add_new_mask(state, frame_idx=0, obj_id=oid, mask=m)
+            _collect(predictor.propagate_in_video(state), c0)
+            prev_last = {oid: tr['by_frame'][c1 - 1][1]
+                         for oid, tr in track_results.items() if (c1 - 1) in tr['by_frame']}
+            del state
+            torch.cuda.empty_cache()
+            print(f"[chunked] processed frames {c0}-{c1-1}, tracks={len(track_results)}")
+
+    H, W = images[0].shape[:2]
+    masks = np.zeros((n, H, W), np.bool_)
+    for k in list(track_results.keys()):
+        ts = sorted(track_results[k]['by_frame'].keys())
+        frames = np.array(ts)
+        bboxes = np.array([track_results[k]['by_frame'][t][0] for t in ts])
+        obj_masks = np.array([track_results[k]['by_frame'][t][1] for t in ts])
+        for t, m in zip(ts, obj_masks):
+            masks[t] |= m
+        good = np.logical_and(bboxes[:, 3] - bboxes[:, 1] > 10, bboxes[:, 2] - bboxes[:, 0] > 10)
+        frames, bboxes, obj_masks = frames[good], bboxes[good], obj_masks[good]
+        if len(frames) == 0:
+            del track_results[k]
+            continue
+        if bbox_interp:
+            ib, iff, im = interpolate_bboxes(bboxes, frames, obj_masks, fn='linear')
+        else:
+            ib, iff, im = bboxes, frames, obj_masks
+        track_results[k]['frames'] = iff
+        track_results[k]['bboxes'] = ib
+        track_results[k]['masks'] = im
+        track_results[k]['detected'] = np.sum(im, axis=(1, 2)) > 1
+    track_results = dict(sorted(track_results.items(), key=lambda x: len(x[1]['frames']), reverse=True))
+    keep = list(track_results.keys())[:num_max_people]
+    track_results = {k: v for k, v in track_results.items() if k in keep}
+    del detector, predictor
+    return track_results, masks
+
+
 def detect_segment_track_sam3(images, out_path, bbox_interp=False, num_max_people=10,
                               prompt_frame=0, prompt_text="person"):
     """SAM3.1 Object Multiplex tracker: text-concept detection + dense tracking.
