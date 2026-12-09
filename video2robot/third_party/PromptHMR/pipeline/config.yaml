@@ -10,6 +10,10 @@ calib_method: ba
 hand_pose: false
 smooth_cam: true
 use_spec_calib: true
+# GV head's temporally-stable world orientation (static camera only); overrides drift-prone incam yaw.
+use_gv_orient: false
+sam3_checkpoint_path: null
+sam3_prompt_frame: 20
 
 det_thresh: 0.1
 det_score_thresh: 0.1

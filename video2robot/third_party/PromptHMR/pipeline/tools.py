@@ -588,7 +588,7 @@ def detect_segment_track_sam_chunked(images, out_path, paths_dict, sam2_type='ti
 
 
 def detect_segment_track_sam3(images, out_path, bbox_interp=False, num_max_people=10,
-                              prompt_frame=0, prompt_text="person"):
+                              prompt_frame=0, prompt_text="person", checkpoint_path=None):
     """SAM3.1 Object Multiplex tracker: text-concept detection + dense tracking.
 
     Returns (track_results, masks) with the SAME interface as detect_segment_track_sam
@@ -609,7 +609,7 @@ def detect_segment_track_sam3(images, out_path, bbox_interp=False, num_max_peopl
     else:
         resource = os.path.dirname(images[0])
 
-    predictor = build_sam3_multiplex_video_predictor()
+    predictor = build_sam3_multiplex_video_predictor(checkpoint_path=checkpoint_path)
     # sam3 main-branch bug: base start_session passes offload_state_to_cpu/video_loader_type
     # which the multiplex tracking init_state signature rejects. Patch at CLASS level
     # (predictor itself has no init_state attribute; it resolves to the tracking mixin).

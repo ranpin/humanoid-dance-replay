@@ -131,6 +131,10 @@ class PromptHMR_Video():
                 'contact': contact_label[0].cpu().numpy(),
                 'static_conf_logits': prhmr_vid_output['model_output']['static_conf_logits'][0].cpu().numpy(),
             }
+            # GV head's temporally-stable world orientation (gaussian-smoothed yaw integration),
+            # normally discarded; export for world.py use_gv_orient (y-up GV world frame, axis-angle).
+            if 'pred_smpl_params_global' in prhmr_vid_output:
+                hps_results['gv_global_orient'] = prhmr_vid_output['pred_smpl_params_global']['global_orient'][0].cpu().float().numpy()
             results['people'][k]['smplx_cam'] = hps_results
 
         return results

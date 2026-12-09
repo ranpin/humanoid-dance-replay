@@ -109,6 +109,7 @@ class Pipeline:
                 num_max_people=self.cfg.num_max_people,
                 prompt_frame=self.cfg.get('sam3_prompt_frame', 0),
                 prompt_text=self.cfg.get('sam3_prompt_text', 'person'),
+                checkpoint_path=self.cfg.get('sam3_checkpoint_path', None),
             )
 
         self.results['masks'] = masks

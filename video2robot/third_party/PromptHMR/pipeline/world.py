@@ -4,9 +4,10 @@ import numpy as np
 from prompt_hmr.vis.traj import fit_floor_height
 from prompt_hmr.utils.one_euro_filter import smooth_one_euro
 from prompt_hmr.utils.rotation_conversions import (
-    rotation_about_x, 
-    rotation_about_y, 
+    rotation_about_x,
+    rotation_about_y,
     matrix_to_axis_angle,
+    axis_angle_to_matrix,
 )
 
 
@@ -199,6 +200,11 @@ def world_hps_estimation(cfg, results, smplx):
             smpl_t_pose_pelvis=t_pose_pelvis,
         )
         pose_rotmat[:, 0] = root_orient
+        # GV head's temporally-stable world orientation is already in the final y-up world
+        # frame; override the drift-prone monocular incam-derived yaw (static camera only).
+        if cfg.get('use_gv_orient', False) and 'gv_global_orient' in v['smplx_cam']:
+            gv_aa = v['smplx_cam']['gv_global_orient'].to(pose_rotmat)
+            pose_rotmat[:, 0] = axis_angle_to_matrix(gv_aa)
         trans = trans.squeeze()
         
         smplx_pose = matrix_to_axis_angle(pose_rotmat.reshape(-1, 3, 3)).reshape(-1, 55*3) 
