@@ -324,21 +324,20 @@ class Pipeline:
         if os.path.isfile(f'{seq_folder}/results.pkl'):
             print('Loading available results...')
             self.results = joblib.load(f'{seq_folder}/results.pkl')
-            return self.results
-        
-        self.results = {
-            'camera': {},
-            'people': {},
-            'timings': {},
-            'masks': None,
-            'has_tracks': False,
-            'has_hps_cam': False,
-            'has_hps_world': False,
-            'has_slam': False,
-            'has_hands': False,
-            'has_2d_kpts': False,
-            'has_post_opt': False,
-        }
+        else:
+            self.results = {
+                'camera': {},
+                'people': {},
+                'timings': {},
+                'masks': None,
+                'has_tracks': False,
+                'has_hps_cam': False,
+                'has_hps_world': False,
+                'has_slam': False,
+                'has_hands': False,
+                'has_2d_kpts': False,
+                'has_post_opt': False,
+            }
 
         ### naive camera
         if not self.results['has_slam']:
@@ -358,26 +357,31 @@ class Pipeline:
         if not self.results['has_tracks']:
             print("Running detect, segment, and track pipeline...")
             self.run_detect_track()
+            joblib.dump(self.results, f'{seq_folder}/results.pkl')
 
         ### slam
         if not self.results['has_slam']:
             print("Running camera motion estimation...")
             self.camera_motion_estimation(static_cam)
+            joblib.dump(self.results, f'{seq_folder}/results.pkl')
 
         ### keypoints detection
         if not self.results['has_2d_kpts']:
             print("Estimating 2D keypoints...")
             self.estimate_2d_keypoints()
+            joblib.dump(self.results, f'{seq_folder}/results.pkl')
         
         ### hps
         if not self.results['has_hps_cam']:
             print("Running human mesh estimation...")
             self.hps_estimation()
+            joblib.dump(self.results, f'{seq_folder}/results.pkl')
 
         ### convert hps to world coordinate
         if not self.results['has_hps_world']:
             print("Running world coordinates estimation...")
             self.world_hps_estimation()
+            joblib.dump(self.results, f'{seq_folder}/results.pkl')
 
         cvt_to_numpy(self.results)
 
