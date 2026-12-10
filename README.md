@@ -1,4 +1,4 @@
-# humanoid-dance-replay · 春晚舞蹈机器人复刻（运动学回放版）
+# humanoid-dance-replay
 
 把一段**春晚群舞视频**（9 位舞者、39 秒）变成 **9 台宇树 Unitree G1 机器人**的齐舞动作，Mac 上可交互 3D 演示。方法是**运动学回放**：从视频估出人体姿态，映射到机器人关节，再逐帧「摆」出来（提线木偶式，画面忠实但不考虑物理平衡）。复刻自 [Datawhale `every-embodied` 教程](https://github.com/datawhalechina/every-embodied/blob/main/07-%E6%9C%BA%E5%99%A8%E4%BA%BA%E6%93%8D%E4%BD%9C%E3%80%81%E8%BF%90%E5%8A%A8%E6%8E%A7%E5%88%B6/Locomotion/01%E6%98%A5%E6%99%9A%E8%88%9E%E8%B9%88%E6%9C%BA%E5%99%A8%E4%BA%BA%E5%A4%8D%E5%88%BB.md)，核心算法来自上游，本仓做可复现工程化。
 
@@ -45,9 +45,13 @@ humanoid-dance-replay/
 └── LICENSE                       # MIT
 ```
 
-## 状态
+## 进展与计划
 
-复刻闭环：9 台 G1 齐舞全片跑通 + Mac 交互演示 + 在线 demo 页。运动学回放版（好看、不可落地真机）；物理可落地版见 humanoid-dance-sim。
+- [x] 春晚群舞视频 → 9 台 G1 重定向全片跑通（Kaggle GPU）
+- [x] Mac viser 交互 3D + 在线 demo 页
+- [x] 可复现工程化（vendor 冻结 + Kaggle kernel + patch）
+- [ ] 泛化到任意舞蹈视频（不限春晚）
+- [ ] 真机 G1 部署（需硬件）
 
 ## 许可与致谢
 
