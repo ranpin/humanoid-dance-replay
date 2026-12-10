@@ -28,7 +28,7 @@ class PHMR(pl.LightningModule):
         self.image_encoder = image_encoder
         self.prompt_encoder = prompt_encoder
         self.smpl_decoder = smpl_decoder
-        self.smplx = SMPLX(SMPLX_MODEL_DIR)
+        self.smplx = SMPLX(SMPLX_MODEL_DIR, num_betas=10)
         # In inference we only need SMPL joints/verts derived from SMPL-X vertices.
         # Keep this as None to avoid hard dependency on local SMPL model files.
         self.smpl = None

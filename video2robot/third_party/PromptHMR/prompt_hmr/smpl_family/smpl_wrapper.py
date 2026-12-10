@@ -96,6 +96,11 @@ class SMPLX(smplx.SMPLXLayer):
         Run forward pass. Same as SMPLX and also append an extra set of joints if joint_regressor_extra is specified.
         """
         smplx_output = super(SMPLX, self).forward(*args, **kwargs)
+        # some smplx builds return an immutable namedtuple (TensorOutput); the
+        # extra joint buffers below are attached as attributes, so need a mutable object.
+        if isinstance(smplx_output, tuple) and hasattr(smplx_output, '_asdict'):
+            from types import SimpleNamespace
+            smplx_output = SimpleNamespace(**smplx_output._asdict())
         body_joints = smplx_output.joints[:, self.joint_map, :]
         ffh_joints = torch.cat([self.ffh_joints_selector(smplx_output.vertices), \
                     smplx_output.joints[:, 25: 55, :], smplx_output.joints[:, 20: 22, :]], 1)
