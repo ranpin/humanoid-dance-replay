@@ -42,6 +42,10 @@
 - `--static-camera` 跳过 DROID-SLAM → **绕开缺失的 `droid.pth`**。春晚舞台机位基本固定，static 完全 OK。
 - `extract_pose` 后 `results.pkl` 含 masks（1180 帧 × N 人 × 896² bool）会膨胀到 ~11GB → kernel STEP 18 自动 joblib 瘦身（drop masks，保 people + camera_world），缩到 ~100MB。
 - 1180 帧在 P100 上 extract_pose ~1h10m，convert_to_robot ~5m。整轮 ~1.5h。
+- **smplx 必须装 PyPI 正式版 0.1.28**（2026-12-10）：git HEAD（vchoutas/smplx）默认 num_betas=16 且 forward 返回不可变 TensorOutput，与 checkpoint（10）不符 → num_betas/body_joints/GMR einsum 连环错。`phmr.py` 已显式 num_betas=10、`smpl_wrapper.py` 输出转可变对象兜底。
+- **断点续跑是 stage-gated**（2026-12-10）：`results.pkl` 存在时 load 后按 has_* 逐阶段门控（原版是 final-cache 早退会跳过剩余阶段）；每阶段后增量保存，下游崩溃可续跑。
+- SAM3 multiplex 长视频须分块会话（`tools.py` chunk=60，段间 IoU 拼接 id）；24GB 约 125 帧即 OOM（每帧 ~370MB + 前后两遍），全长需 A100/H100。
+- CUDA 扩展（detectron2/droid/lietorch）`pip install -e .` 须 `--no-build-isolation`（隔离 env 无 torch）；droid 缺 Eigen 软链 lietorch 自带。
 
 ### Mac 演示
 - robot_viser.py **依赖很轻**：torch CPU + viser + trimesh + opencv + joblib + scipy + numpy。
