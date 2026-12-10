@@ -588,7 +588,8 @@ def detect_segment_track_sam_chunked(images, out_path, paths_dict, sam2_type='ti
 
 
 def detect_segment_track_sam3(images, out_path, bbox_interp=False, num_max_people=10,
-                              prompt_frame=0, prompt_text="person", checkpoint_path=None):
+                              prompt_frame=0, prompt_text="person", checkpoint_path=None,
+                              chunk=60):
     """SAM3.1 Object Multiplex tracker: text-concept detection + dense tracking.
 
     Returns (track_results, masks) with the SAME interface as detect_segment_track_sam
@@ -628,26 +629,65 @@ def detect_segment_track_sam3(images, out_path, bbox_interp=False, num_max_peopl
         o = torch.nn.functional.scaled_dot_product_attention(q, k, v)
         return o.transpose(1, 2)
     _fa3.flash_attn_func = _sdpa_attn
-    r = predictor.handle_request(request=dict(type="start_session", resource_path=resource))
-    sid = r["session_id"]
-    predictor.handle_request(request=dict(type="add_prompt", session_id=sid,
-                                          frame_index=prompt_frame, text=prompt_text))
-
+    # SAM3 caches per-frame features for the whole session on GPU (~180MB/frame at
+    # 540p); ~125 frames OOMs even 24GB. Chunk sessions, stitch ids by boundary IoU.
+    n = len(images)
     by_frame = {}
-    for resp in predictor.handle_stream_request(request=dict(type="propagate_in_video", session_id=sid)):
-        t = resp["frame_index"]
-        out = resp["outputs"]
-        ids = np.asarray(out["out_obj_ids"]).tolist()
-        masks_arr = np.asarray(out["out_binary_masks"])
-        frame_masks = {}
-        for i, oid in enumerate(ids):
-            m = masks_arr[i].astype(np.bool_)
-            if not m.any():
-                continue
-            ys, xs = np.where(m)
-            box = np.array([xs.min(), ys.min(), xs.max(), ys.max()], np.float64)
-            frame_masks[oid] = (box, m)
-        by_frame[t] = frame_masks
+    next_gid = 1
+    prev_tail = {}
+    for c0 in range(0, n, chunk):
+        c1 = min(n, c0 + chunk)
+        cdir = os.path.join(out_path, f"sam3_frames_{c0:06d}")
+        # stale frames from a previous run with a different chunk size would
+        # silently enlarge the session; start each chunk dir clean.
+        if os.path.isdir(cdir):
+            import shutil
+            shutil.rmtree(cdir)
+        os.makedirs(cdir)
+        for i in range(c0, c1):
+            im = images[i] if isinstance(images[0], np.ndarray) else cv2.imread(images[i])
+            cv2.imwrite(os.path.join(cdir, f"{i - c0:06d}.jpg"), im[..., ::-1])
+        r = predictor.handle_request(request=dict(type="start_session", resource_path=cdir,
+                                                  offload_video_to_cpu=True))
+        sid = r["session_id"]
+        pf = min(prompt_frame, c1 - c0 - 1) if c0 == 0 else 0
+        predictor.handle_request(request=dict(type="add_prompt", session_id=sid,
+                                              frame_index=pf, text=prompt_text))
+        local = {}
+        for resp in predictor.handle_stream_request(request=dict(type="propagate_in_video", session_id=sid)):
+            t = resp["frame_index"] + c0
+            out = resp["outputs"]
+            ids = np.asarray(out["out_obj_ids"]).tolist()
+            masks_arr = np.asarray(out["out_binary_masks"])
+            frame_masks = {}
+            for i, oid in enumerate(ids):
+                m = masks_arr[i].astype(np.bool_)
+                if not m.any():
+                    continue
+                ys, xs = np.where(m)
+                box = np.array([xs.min(), ys.min(), xs.max(), ys.max()], np.float64)
+                frame_masks[oid] = (box, m)
+                local.setdefault(oid, {})[t] = (box, m)
+            by_frame[t] = frame_masks
+        predictor.handle_request(request=dict(type="close_session", session_id=sid))
+        torch.cuda.empty_cache()
+        id_map = {}
+        for oid, fr in local.items():
+            m0 = fr[min(fr)][1]
+            best_gid, best_iou = None, 0.3
+            for gid, (tp, mp) in prev_tail.items():
+                iou = np.logical_and(m0, mp).sum() / max(np.logical_or(m0, mp).sum(), 1)
+                if iou > best_iou:
+                    best_gid, best_iou = gid, iou
+            if best_gid is None:
+                best_gid = next_gid
+                next_gid += 1
+            id_map[oid] = best_gid
+        for t in range(c0, c1):
+            if t in by_frame:
+                by_frame[t] = {id_map[oid]: v for oid, v in by_frame[t].items() if oid in id_map}
+        prev_tail = {id_map[oid]: (max(fr), fr[max(fr)][1]) for oid, fr in local.items()}
+        print(f"[sam3-chunked] frames {c0}-{c1-1}, tracks={len(prev_tail)}")
     # rebuild per-frame union mask stack
     T = len(images)
     H, W = images[0].shape[:2] if isinstance(images[0], np.ndarray) else cv2.imread(images[0]).shape[:2]
