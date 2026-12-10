@@ -34,14 +34,17 @@
 ```
 humanoid-dance-replay/
 ├── video2robot/                  # vendored from datawhalechina/every-embodied
-│   ├── scripts/                  # extract_pose / convert_to_robot / visualize / run_pipeline
+│   ├── scripts/                  # 管线脚本（用途一览见 scripts/README.md）
+│   │   ├── extract_pose.py       # ① 视频 → PromptHMR 提 SMPL-X 姿态
+│   │   ├── convert_to_robot.py   # ② SMPL-X → GMR 重定向 G1 关节角
+│   │   └── ...                   # run_pipeline / visualize / 上游工具
 │   ├── third_party/              # GMR@069b4fd + PromptHMR@4f8915c（冻结+patch，assets 裁到 unitree_g1）
 │   ├── run_demo.sh               # Mac 交互式演示启动脚本（本仓新增）
 │   └── data/                     # 仅占位（运行时自建，产物不入仓）
 ├── kaggle/                       # Kaggle GPU kernel（本仓核心）
 │   ├── main.py                   # 18 步全流程：env → weights → extract_pose → convert_to_robot
 │   └── kernel-metadata.json      # GPU + Internet 元数据
-├── docs/                         # 编号文档 + demo 页（index.html，Pages 部署）
+├── docs/                         # 01-任务与方案 / 02-复现指南 / 03-工程踩坑与边界 + demo 页（index.html）
 └── LICENSE                       # MIT
 ```
 
